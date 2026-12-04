@@ -230,10 +230,13 @@ defmodule AshAi.ToolCallbacksTest do
           name: "echo_tool",
           description: "Echoes its message",
           parameter_schema: [message: [type: :string, required: true]],
-          callback: fn arguments -> {:ok, %{"echo" => arguments[:message] || arguments["message"]}} end
+          callback: fn arguments ->
+            {:ok, %{"echo" => arguments[:message] || arguments["message"]}}
+          end
         )
 
-      {_tools, registry} = AshAi.build_tools_and_registry(actions: [{TestResource, [:read]}], extra_tools: [tool])
+      {_tools, registry} =
+        AshAi.build_tools_and_registry(actions: [{TestResource, [:read]}], extra_tools: [tool])
 
       assert {:error, "blocked"} =
                registry["echo_tool"].(
