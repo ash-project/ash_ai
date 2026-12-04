@@ -218,6 +218,32 @@ defmodule AshAi do
     defp eligible_query_field?(field, :sortable_fields), do: field.sortable?
     defp eligible_query_field?(_field, :aggregatable_fields), do: true
 
+    @all_result_types [:run_query, :count, :exists, :aggregate]
+
+    @doc false
+    # `action_parameters` may carry `result_type: [...]` to restrict offered
+    # result types, or `:result_type` for all of them. Omitting `:result_type`
+    # keeps `:run_query` only, which is always allowed.
+    def normalize_action_parameters(nil), do: {@all_result_types, nil}
+
+    def normalize_action_parameters(action_parameters) do
+      case List.keyfind(action_parameters, :result_type, 0) do
+        {:result_type, types} ->
+          {Enum.uniq([:run_query | types]),
+           Enum.map(action_parameters, fn
+             {:result_type, _types} -> :result_type
+             other -> other
+           end)}
+
+        nil ->
+          if :result_type in action_parameters do
+            {@all_result_types, action_parameters}
+          else
+            {[:run_query], action_parameters}
+          end
+      end
+    end
+
     defp resource_module(resource) when is_atom(resource), do: resource
 
     defp resource_module(dsl_state),
