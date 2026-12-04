@@ -157,14 +157,10 @@ defmodule AshAi.Tools do
           |> ReqLLM.Tool.execute(arguments || %{})
           |> normalize_extra_tool_result()
 
-        if on_end = callbacks[:on_tool_end] do
-          on_end.(%ToolEndEvent{
-            tool_name: tool_name,
-            result: result
-          })
-        end
-
-        result
+        ToolEndEvent.apply_callback(callbacks[:on_tool_end], %ToolEndEvent{
+          tool_name: tool_name,
+          result: result
+        })
       end
     end
 

@@ -514,6 +514,25 @@ defmodule AshAi do
             IO.puts("Completed tool: \#{event.tool_name}")
           end
           ```
+
+          The callback can also change what the model sees, for example to validate or
+          redact a result before it reaches the model, by returning:
+          - `{:replace, result}` - use `result` (`{:ok, content, raw}` or `{:error, message}`)
+            instead of the tool's result
+          - `{:reject, message}` - send `{:error, message}` to the model instead; the loop
+            continues, so the model learns why the result was withheld
+
+          Any other return value leaves the result unchanged. See `AshAi.ToolEndEvent`.
+
+          ```
+          on_tool_end: fn
+            %AshAi.ToolEndEvent{tool_name: "read_secrets", result: {:ok, _, _}} ->
+              {:reject, "This result is not available to the assistant."}
+
+            _event ->
+              :ok
+          end
+          ```
           """
         ],
         strict: [

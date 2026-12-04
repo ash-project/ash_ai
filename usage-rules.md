@@ -295,6 +295,8 @@ messages = [ReqLLM.Context.user("List my recent posts")]
   )
 ```
 
+`on_tool_end` may return `{:replace, {:ok, content, raw} | {:error, message}}` or `{:reject, message}` to change what the model sees; any other return value leaves the result unchanged.
+
 Options to know:
 
 - `otp_app:` or `actions: [{Resource, [:action]}]` decides where tools are discovered from.
