@@ -486,6 +486,20 @@ AshAi.ToolLoop.run(messages,
 
 This is useful for showing progress indicators, logging, metrics collection, or debugging tool execution.
 
+`on_tool_end` can also decide what the model sees. Return `{:replace, result}` to substitute a result (`{:ok, content, raw}` or `{:error, message}`), or `{:reject, message}` to send the model an error instead, for example when a deterministic check or a policy says the result must not reach the model. The loop continues either way. Any other return value leaves the result unchanged, so callbacks that only observe behave as before. A paused tool call cannot be replaced or rejected.
+
+```elixir
+on_tool_end: fn
+  %AshAi.ToolEndEvent{result: {:ok, content, _raw}} = event ->
+    if String.contains?(content, "secret"),
+      do: {:reject, "#{event.tool_name} returned data the assistant may not see."},
+      else: :ok
+
+  _event ->
+    :ok
+end
+```
+
 ## Prompt-backed actions
 
 This allows defining an action, including input and output types, and delegating the

@@ -143,4 +143,116 @@ defmodule AshAi.ToolCallbacksTest do
     assert_receive {:tool_end, "custom_test_action",
                     {:ok, "\"Processed: Hello\"", "Processed: Hello"}}
   end
+
+  describe "on_tool_end return value" do
+    defp read_ctx(on_tool_end) do
+      %{actor: nil, tenant: nil, context: %{}, tool_callbacks: %{on_tool_end: on_tool_end}}
+    end
+
+    test "{:reject, message} sends an error to the model instead of the result" do
+      {_tools, registry} = AshAi.build_tools_and_registry(actions: [{TestResource, [:read]}])
+
+      assert {:error, "not allowed"} =
+               registry["read_test_resources"].(
+                 %{},
+                 read_ctx(fn _event -> {:reject, "not allowed"} end)
+               )
+    end
+
+    test "{:replace, {:ok, content, raw}} substitutes the result" do
+      {_tools, registry} =
+        AshAi.build_tools_and_registry(actions: [{TestResource, [:custom_action]}])
+
+      assert {:ok, "\"[redacted]\"", :redacted} =
+               registry["custom_test_action"].(
+                 %{"input" => %{"message" => "Hello"}},
+                 read_ctx(fn %AshAi.ToolEndEvent{result: {:ok, _, _}} ->
+                   {:replace, {:ok, "\"[redacted]\"", :redacted}}
+                 end)
+               )
+    end
+
+    test "{:replace, {:error, message}} substitutes an error" do
+      {_tools, registry} = AshAi.build_tools_and_registry(actions: [{TestResource, [:read]}])
+
+      assert {:error, "checked: empty"} =
+               registry["read_test_resources"].(
+                 %{},
+                 read_ctx(fn _event -> {:replace, {:error, "checked: empty"}} end)
+               )
+    end
+
+    test "the callback sees the original result before it is replaced" do
+      test_pid = self()
+
+      {_tools, registry} =
+        AshAi.build_tools_and_registry(actions: [{TestResource, [:custom_action]}])
+
+      registry["custom_test_action"].(
+        %{"input" => %{"message" => "Hi"}},
+        read_ctx(fn event ->
+          send(test_pid, {:seen, event.result})
+          {:reject, "no"}
+        end)
+      )
+
+      assert_receive {:seen, {:ok, "\"Processed: Hi\"", "Processed: Hi"}}
+    end
+
+    test "any other return value leaves the result unchanged" do
+      {_tools, registry} =
+        AshAi.build_tools_and_registry(actions: [{TestResource, [:custom_action]}])
+
+      for returned <- [:ok, nil, {:error, "ignored"}, %{replace: true}, {:ok, "ignored"}] do
+        assert {:ok, "\"Processed: Hello\"", "Processed: Hello"} =
+                 registry["custom_test_action"].(
+                   %{"input" => %{"message" => "Hello"}},
+                   read_ctx(fn _event -> returned end)
+                 )
+      end
+    end
+
+    test "a malformed replacement raises with a clear message" do
+      {_tools, registry} = AshAi.build_tools_and_registry(actions: [{TestResource, [:read]}])
+
+      assert_raise ArgumentError, ~r/expected \{:replace/, fn ->
+        registry["read_test_resources"].(%{}, read_ctx(fn _ -> {:replace, :nope} end))
+      end
+
+      assert_raise ArgumentError, ~r/expected \{:reject, message\}/, fn ->
+        registry["read_test_resources"].(%{}, read_ctx(fn _ -> {:reject, :nope} end))
+      end
+    end
+
+    test "applies to extra tools too" do
+      tool =
+        ReqLLM.Tool.new!(
+          name: "echo_tool",
+          description: "Echoes its message",
+          parameter_schema: [message: [type: :string, required: true]],
+          callback: fn arguments ->
+            {:ok, %{"echo" => arguments[:message] || arguments["message"]}}
+          end
+        )
+
+      {_tools, registry} =
+        AshAi.build_tools_and_registry(actions: [{TestResource, [:read]}], extra_tools: [tool])
+
+      assert {:error, "blocked"} =
+               registry["echo_tool"].(
+                 %{"message" => "hi"},
+                 read_ctx(fn _ -> {:reject, "blocked"} end)
+               )
+
+      assert {:ok, %{"echo" => "hi"}, %{"echo" => "hi"}} =
+               registry["echo_tool"].(%{"message" => "hi"}, read_ctx(fn _ -> :ok end))
+    end
+
+    test "a paused tool call cannot be replaced" do
+      event = %AshAi.ToolEndEvent{tool_name: "t", result: {:pause, :needs_approval}}
+
+      assert {:pause, :needs_approval} =
+               AshAi.ToolEndEvent.apply_callback(fn _ -> {:reject, "no"} end, event)
+    end
+  end
 end

@@ -68,14 +68,10 @@ if Code.ensure_loaded?(ReqLLM) do
 
         result = Execution.run(tool_def, arguments, context)
 
-        if on_end = callbacks[:on_tool_end] do
-          on_end.(%ToolEndEvent{
-            tool_name: tool_name,
-            result: result
-          })
-        end
-
-        result
+        ToolEndEvent.apply_callback(callbacks[:on_tool_end], %ToolEndEvent{
+          tool_name: tool_name,
+          result: result
+        })
       end
     end
   end
