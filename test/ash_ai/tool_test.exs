@@ -27,6 +27,8 @@ defmodule AshAi.ToolTest do
     actions do
       defaults([:read, :create])
       default_accept([:id, :public_name, :public_email, :private_notes, :internal_status])
+
+      read :read_unpaginated
     end
   end
 
@@ -58,6 +60,19 @@ defmodule AshAi.ToolTest do
              "openai/toolInvocation/invoking" => "Loading test resources…",
              "openai/toolInvocation/invoked" => "Test resources loaded."
            }
+
+      tool :read_unpaginated_default, TestResource, :read_unpaginated
+
+      tool :read_unpaginated_query_only, TestResource, :read_unpaginated,
+        action_parameters: [result_type: [:run_query]]
+
+      tool :read_unpaginated_filter_count, TestResource, :read_unpaginated,
+        action_parameters: [:filter, result_type: [:count]]
+
+      tool :read_unpaginated_filter_only, TestResource, :read_unpaginated,
+        action_parameters: [:filter]
+
+      tool :read_unpaginated_none, TestResource, :read_unpaginated, action_parameters: []
     end
   end
 
@@ -683,6 +698,167 @@ defmodule AshAi.ToolTest do
         )
       end
     end
+  end
+
+  describe "action_parameters execution enforcement" do
+    setup do
+      for {name, email} <- [
+            {"a", "3@example.com"},
+            {"b", "2@example.com"},
+            {"c", "1@example.com"}
+          ] do
+        Ash.create!(TestResource, %{public_name: name, public_email: email}, domain: TestDomain)
+      end
+
+      :ok
+    end
+
+    test "default action_parameters (nil) allows all query controls and result types" do
+      assert {:ok, "3", 3} =
+               execute_unpaginated(:read_unpaginated_default, %{"result_type" => "count"})
+
+      assert {:ok, "true", true} =
+               execute_unpaginated(:read_unpaginated_default, %{"result_type" => "exists"})
+
+      assert {:ok, agg_json, "c"} =
+               execute_unpaginated(:read_unpaginated_default, %{
+                 "result_type" => %{"aggregate" => "max", "field" => "public_name"}
+               })
+
+      assert Jason.decode!(agg_json) == "c"
+
+      assert {:ok, json, _raw} =
+               execute_unpaginated(:read_unpaginated_default, %{
+                 "filter" => %{"field" => "public_name", "operator" => "eq", "value" => "b"},
+                 "sort" => [%{"field" => "public_email", "direction" => "asc"}],
+                 "limit" => 1,
+                 "offset" => 0
+               })
+
+      assert [%{"public_name" => "b"}] = Jason.decode!(json)
+    end
+
+    test "result_type: [:run_query] allows implicit and explicit run_query and rejects others" do
+      assert {:ok, json, _raw} = execute_unpaginated(:read_unpaginated_query_only, %{})
+      assert length(Jason.decode!(json)) == 3
+
+      assert {:ok, json, _raw} =
+               execute_unpaginated(:read_unpaginated_query_only, %{"result_type" => "run_query"})
+
+      assert length(Jason.decode!(json)) == 3
+
+      assert {:error, "Cannot use result_type `count`. Allowed result types: run_query"} =
+               execute_unpaginated(:read_unpaginated_query_only, %{"result_type" => "count"})
+
+      assert {:error, "Cannot use result_type `exists`. Allowed result types: run_query"} =
+               execute_unpaginated(:read_unpaginated_query_only, %{"result_type" => "exists"})
+
+      assert {:error, "Cannot use result_type `aggregate`. Allowed result types: run_query"} =
+               execute_unpaginated(:read_unpaginated_query_only, %{
+                 "result_type" => %{"aggregate" => "max", "field" => "public_name"}
+               })
+
+      for {param, value} <- [
+            filter: %{"field" => "public_name", "operator" => "eq", "value" => "a"},
+            sort: [%{"field" => "public_name", "direction" => "asc"}],
+            limit: 1,
+            offset: 1
+          ] do
+        expected = "Parameter `#{param}` is not allowed for this tool."
+
+        assert {:error, ^expected} =
+                 execute_unpaginated(:read_unpaginated_query_only, %{
+                   Atom.to_string(param) => value
+                 })
+      end
+    end
+
+    test "[:filter, result_type: [:count]] allows filter, run_query, and count only" do
+      assert {:ok, json, _raw} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{
+                 "filter" => %{"field" => "public_name", "operator" => "eq", "value" => "a"}
+               })
+
+      assert [%{"public_name" => "a"}] = Jason.decode!(json)
+
+      assert {:ok, "3", 3} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{"result_type" => "count"})
+
+      assert {:error, "Cannot use result_type `exists`. Allowed result types: run_query, count"} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{"result_type" => "exists"})
+
+      assert {:error,
+              "Cannot use result_type `aggregate`. Allowed result types: run_query, count"} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{
+                 "result_type" => %{"aggregate" => "max", "field" => "public_name"}
+               })
+
+      assert {:error, "Parameter `sort` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{
+                 "sort" => [%{"field" => "public_name", "direction" => "asc"}]
+               })
+
+      assert {:error, "Parameter `limit` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{"limit" => 1})
+
+      assert {:error, "Parameter `offset` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_filter_count, %{"offset" => 1})
+    end
+
+    test "omitting :result_type or passing [] restricts controls and preserves invalid result_type errors" do
+      assert {:ok, json, _raw} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{
+                 "filter" => %{"field" => "public_name", "operator" => "eq", "value" => "c"}
+               })
+
+      assert [%{"public_name" => "c"}] = Jason.decode!(json)
+
+      assert {:ok, _json, _raw} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{"result_type" => "run_query"})
+
+      assert {:error, "Cannot use result_type `count`. Allowed result types: run_query"} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{"result_type" => "count"})
+
+      assert {:error, "Parameter `limit` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{"limit" => 1})
+
+      assert {:error, "Parameter `sort` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{
+                 "sort" => [%{"field" => "public_name", "direction" => "asc"}]
+               })
+
+      assert {:error, "Parameter `offset` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{"offset" => 0})
+
+      assert {:ok, json, _raw} =
+               execute_unpaginated(:read_unpaginated_none, %{
+                 "filter" => nil,
+                 "sort" => nil,
+                 "limit" => nil,
+                 "offset" => nil,
+                 "result_type" => nil
+               })
+
+      assert length(Jason.decode!(json)) == 3
+
+      assert {:error, "Parameter `filter` is not allowed for this tool."} =
+               execute_unpaginated(:read_unpaginated_none, %{"filter" => %{}})
+
+      assert {:error, "Cannot use result_type `count`. Allowed result types: run_query"} =
+               execute_unpaginated(:read_unpaginated_none, %{"result_type" => "count"})
+
+      assert {:error, error} =
+               execute_unpaginated(:read_unpaginated_filter_only, %{"result_type" => "bogus"})
+
+      assert error =~ "run_query"
+    end
+  end
+
+  defp execute_unpaginated(name, arguments) do
+    [actions: [{TestResource, [:read_unpaginated]}], tools: [name]]
+    |> AshAi.exposed_tools()
+    |> hd()
+    |> AshAi.Tools.execute(arguments, context())
   end
 
   defp context do

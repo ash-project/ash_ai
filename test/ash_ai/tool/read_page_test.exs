@@ -152,6 +152,7 @@ defmodule AshAi.Tool.ReadPageTest do
       tool :read_capped, CappedResource, :read
 
       tool :read_both_restricted, BothResource, :read, action_parameters: [:filter, :limit]
+      tool :read_both_filter_only, BothResource, :read, action_parameters: [:filter]
       tool :read_plain_restricted, PlainResource, :read, action_parameters: [:filter, :limit]
     end
   end
@@ -394,6 +395,40 @@ defmodule AshAi.Tool.ReadPageTest do
 
       refute Map.has_key?(props, "offset")
       assert Map.has_key?(props, "limit")
+    end
+
+    test "action_parameters keeps offset and keyset cursors allowed while rejecting sort, limit, and disabled result types",
+         %{registry: registry} do
+      {:ok, json, %Ash.Page.Offset{}} =
+        registry["read_both_filter_only"].(
+          %{
+            "offset" => 1,
+            "filter" => %{"field" => "name", "operator" => "in", "value" => ["b", "c"]}
+          },
+          context()
+        )
+
+      assert length(Jason.decode!(json)["results"]) == 1
+
+      {:ok, first_json, %Ash.Page.Keyset{}} = registry["read_both_filter_only"].(%{}, context())
+      end_keyset = Jason.decode!(first_json)["end_keyset"]
+
+      {:ok, second_json, %Ash.Page.Keyset{}} =
+        registry["read_both_filter_only"].(%{"after" => end_keyset}, context())
+
+      assert length(Jason.decode!(second_json)["results"]) == 1
+
+      assert {:error, "Parameter `limit` is not allowed for this tool."} =
+               registry["read_both_filter_only"].(%{"limit" => 1}, context())
+
+      assert {:error, "Parameter `sort` is not allowed for this tool."} =
+               registry["read_both_filter_only"].(
+                 %{"sort" => [%{"field" => "name", "direction" => "asc"}]},
+                 context()
+               )
+
+      assert {:error, "Cannot use result_type `count`. Allowed result types: run_query"} =
+               registry["read_both_filter_only"].(%{"result_type" => "count"}, context())
     end
   end
 
