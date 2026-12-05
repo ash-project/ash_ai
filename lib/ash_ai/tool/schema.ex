@@ -306,26 +306,6 @@ defmodule AshAi.Tool.Schema do
 
   defp strip_additional_properties(schema), do: schema
 
-  @all_result_types [:run_query, :count, :exists, :aggregate]
-
-  # `action_parameters` may contain a `result_type: [...]` entry restricting which
-  # result types are offered. `:run_query` is always included.
-  defp extract_result_types(nil), do: {@all_result_types, nil}
-
-  defp extract_result_types(action_parameters) do
-    case List.keyfind(action_parameters, :result_type, 0) do
-      {:result_type, types} ->
-        {Enum.uniq([:run_query | types]),
-         Enum.map(action_parameters, fn
-           {:result_type, _types} -> :result_type
-           other -> other
-         end)}
-
-      nil ->
-        {@all_result_types, action_parameters}
-    end
-  end
-
   defp add_action_specific_properties(properties, resource, action, action_parameters, opts)
 
   defp add_action_specific_properties(
@@ -345,7 +325,9 @@ defmodule AshAi.Tool.Schema do
 
       [] ->
         strict? = Keyword.get(opts, :strict?, true)
-        {allowed_result_types, action_parameters} = extract_result_types(action_parameters)
+
+        {allowed_result_types, action_parameters} =
+          AshAi.Tool.normalize_action_parameters(action_parameters)
 
         read_query_properties(
           properties,

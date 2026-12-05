@@ -25,6 +25,7 @@ defmodule AshAi.Tool.Execution do
       :filterable_fields,
       :sortable_fields,
       :aggregatable_fields,
+      :action_parameters,
       encode?: true,
       load_strict?: false
     ]
@@ -80,6 +81,7 @@ defmodule AshAi.Tool.Execution do
         filterable_fields: tool.filterable_fields,
         sortable_fields: tool.sortable_fields,
         aggregatable_fields: tool.aggregatable_fields,
+        action_parameters: tool.action_parameters,
         encode?: Keyword.get(run_opts, :encode?, true)
       }
 
@@ -126,6 +128,7 @@ defmodule AshAi.Tool.Execution do
   defp serialize_opts(ctx), do: [load: ctx.load, select: ctx.select]
 
   defp run_read(resource, action, arguments, input, opts, nil, ctx) do
+    ensure_allowed_action_parameters!(ctx.action_parameters, action.pagination, arguments)
     ensure_allowed_fields!(ctx.filterable_fields, filter_fields(arguments["filter"]), "filter on")
     ensure_allowed_fields!(ctx.sortable_fields, sort_fields(arguments["sort"]), "sort on")
 
@@ -195,6 +198,60 @@ defmodule AshAi.Tool.Execution do
           {:tool_error,
            "Cannot #{use} `#{field}`. Allowed fields: #{Enum.join(allowed_names, ", ")}"}
         )
+    end
+  end
+
+  defp ensure_allowed_action_parameters!(nil, _pagination, _arguments), do: :ok
+
+  defp ensure_allowed_action_parameters!(action_parameters, pagination, arguments) do
+    {allowed_result_types, allowed_params} =
+      AshAi.Tool.normalize_action_parameters(action_parameters)
+
+    # Paginated actions always expose their page controls (`pagination_properties/1`
+    # merges them after `Map.take`), so `:offset` stays allowed when offset
+    # pagination is enabled.
+    effective_allowed_params =
+      if match?(%Ash.Resource.Actions.Read.Pagination{offset?: true}, pagination) do
+        [:offset | allowed_params]
+      else
+        allowed_params
+      end
+
+    Enum.each([:filter, :sort, :limit, :offset], fn param ->
+      if param not in effective_allowed_params and not is_nil(arguments[Atom.to_string(param)]) do
+        throw({:tool_error, "Parameter `#{param}` is not allowed for this tool."})
+      end
+    end)
+
+    case arguments["result_type"] do
+      nil ->
+        :ok
+
+      "run_query" ->
+        :ok
+
+      "count" ->
+        allowed_result_type!(:count, allowed_result_types)
+
+      "exists" ->
+        allowed_result_type!(:exists, allowed_result_types)
+
+      %{"aggregate" => _} ->
+        allowed_result_type!(:aggregate, allowed_result_types)
+
+      _unrecognized ->
+        :ok
+    end
+  end
+
+  defp allowed_result_type!(type, allowed_result_types) do
+    if type in allowed_result_types do
+      :ok
+    else
+      throw(
+        {:tool_error,
+         "Cannot use result_type `#{type}`. Allowed result types: #{Enum.join(allowed_result_types, ", ")}"}
+      )
     end
   end
 

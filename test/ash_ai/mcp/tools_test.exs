@@ -12,6 +12,43 @@ defmodule AshAi.Mcp.ToolsTest do
   alias AshAi.Mcp.Router
   alias AshAi.Test.Music
 
+  alias __MODULE__.{RestrictedDomain, RestrictedItem}
+
+  defmodule RestrictedItem do
+    @moduledoc false
+    use Ash.Resource,
+      domain: RestrictedDomain,
+      data_layer: Ash.DataLayer.Ets,
+      validate_domain_inclusion?: false
+
+    ets do
+      private? true
+    end
+
+    attributes do
+      uuid_primary_key :id
+      attribute :name, :string, public?: true
+    end
+
+    actions do
+      defaults [:read, :create]
+      default_accept [:name]
+    end
+  end
+
+  defmodule RestrictedDomain do
+    @moduledoc false
+    use Ash.Domain, extensions: [AshAi], validate_config_inclusion?: false
+
+    resources do
+      resource RestrictedItem
+    end
+
+    tools do
+      tool :read_query_only, RestrictedItem, :read, action_parameters: [result_type: [:run_query]]
+    end
+  end
+
   @opts [tools: [:list_artists], otp_app: :ash_ai]
   @opts_with_create [tools: [:list_artists, :create_artist_after], otp_app: :ash_ai]
   @opts_with_meta [tools: [:list_artists_with_meta], otp_app: :ash_ai]
@@ -148,6 +185,41 @@ defmodule AshAi.Mcp.ToolsTest do
       assert [%{"type" => "text", "text" => error_text}] = body["result"]["content"]
       assert is_binary(error_text)
       refute body["error"]
+    end
+
+    test "returns isError true when a client calls a disabled result_type or parameter" do
+      opts = [actions: [{RestrictedItem, [:read]}], tools: [:read_query_only], otp_app: :ash_ai]
+      session_id = initialize_and_get_session_id(opts)
+
+      count_body =
+        session_id
+        |> call_tool(
+          "read_query_only",
+          %{"arguments" => %{"result_type" => "count"}},
+          opts
+        )
+        |> decode_response()
+
+      assert %{
+               "result" => %{
+                 "isError" => true,
+                 "content" => [
+                   %{"text" => "Cannot use result_type `count`. Allowed result types: run_query"}
+                 ]
+               }
+             } = count_body
+
+      limit_body =
+        session_id
+        |> call_tool("read_query_only", %{"arguments" => %{"limit" => 2}}, opts)
+        |> decode_response()
+
+      assert %{
+               "result" => %{
+                 "isError" => true,
+                 "content" => [%{"text" => "Parameter `limit` is not allowed for this tool."}]
+               }
+             } = limit_body
     end
 
     test "returns error for non-existent tool" do
