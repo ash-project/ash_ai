@@ -137,6 +137,24 @@ defimpl AshAi.ToToolError, for: Ash.Error.Page.InvalidKeyset do
   end
 end
 
+defimpl AshAi.ToToolError, for: Ash.Error.Query.InvalidOffset do
+  def to_tool_error(_error) do
+    "invalid offset"
+  end
+end
+
+defimpl AshAi.ToToolError, for: Ash.Error.Query.InvalidPage do
+  def to_tool_error(_error) do
+    "invalid page options"
+  end
+end
+
+defimpl AshAi.ToToolError, for: Ash.Error.Query.InvalidLimit do
+  def to_tool_error(_error) do
+    "invalid limit"
+  end
+end
+
 defimpl AshAi.ToToolError, for: Ash.Error.Forbidden.Policy do
   def to_tool_error(_error) do
     "forbidden"

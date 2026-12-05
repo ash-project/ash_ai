@@ -50,23 +50,14 @@ defmodule AshAi.Tool.Errors do
     end
   end
 
-  # The error's text can name internal modules and carry values the caller
-  # could never read (raised exceptions, `{:error, term}` returns, results that
-  # failed to encode), so the caller only gets an id to match against the log.
+  # Exception text can contain private values. The log identifies the error type
+  # and the id shared with the caller.
   defp unexpected_error(error) do
     error_id = Ash.UUID.generate()
 
-    stacktrace =
-      case error do
-        %{stacktrace: %{stacktrace: stacktrace}} when is_list(stacktrace) -> stacktrace
-        _ -> []
-      end
-
-    Logger.warning("""
-    `#{error_id}`: AshAi.ToToolError not implemented for #{inspect(error.__struct__)}, returning a generic error message.
-
-    #{Exception.format(:error, error, stacktrace)}\
-    """)
+    Logger.warning(
+      "`#{error_id}`: AshAi.ToToolError not implemented for #{inspect(error.__struct__)}, returning a generic error message."
+    )
 
     "unexpected error occurred (error id: #{error_id})"
   end
