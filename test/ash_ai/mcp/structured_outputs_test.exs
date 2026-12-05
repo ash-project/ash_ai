@@ -272,7 +272,7 @@ defmodule AshAi.Mcp.StructuredOutputsTest do
       end
     end
 
-    test "unexpected errors reach the caller as an error id, and the log in full" do
+    test "unexpected errors share an error id between the caller and the redacted log" do
       session_id = initialize()
 
       for {name, detail} <- [
@@ -280,14 +280,21 @@ defmodule AshAi.Mcp.StructuredOutputsTest do
             {"failing_result", "failed intentionally"},
             {"unencodable_result", "#PID<"}
           ] do
-        {call_result, log} = with_log(fn -> call_tool(session_id, name) end)
+        {call_result, log} =
+          with_log([format: "\0$message"], fn -> call_tool(session_id, name) end)
+
         [%{"type" => "text", "text" => text}] = call_result["content"]
 
         assert call_result["isError"] == true
         refute text =~ detail, "#{name} leaked #{inspect(detail)}: #{text}"
         assert [_, error_id] = Regex.run(~r/unexpected error occurred \(error id: (.+)\)/, text)
-        assert log =~ error_id
-        assert log =~ detail
+
+        warning =
+          log |> String.split("\0") |> Enum.find(&String.starts_with?(&1, "`#{error_id}`: "))
+
+        assert warning
+        assert warning =~ "AshAi.ToToolError not implemented for"
+        refute warning =~ detail
       end
 
       call_result =

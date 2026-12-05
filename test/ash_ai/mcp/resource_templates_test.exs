@@ -261,7 +261,8 @@ defmodule AshAi.Mcp.ResourceTemplatesTest do
       assert [_, error_id] = Regex.run(~r/unexpected error occurred \(error id: ([^)]+)\)/, error)
       refute error =~ "storage unavailable"
       assert log =~ error_id
-      assert log =~ "storage unavailable"
+      assert log =~ "AshAi.ToToolError not implemented for"
+      refute log =~ "storage unavailable"
     end
   end
 

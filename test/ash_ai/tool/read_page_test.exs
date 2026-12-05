@@ -4,6 +4,7 @@
 
 defmodule AshAi.Tool.ReadPageTest do
   use ExUnit.Case, async: true
+  import ExUnit.CaptureLog
 
   alias __MODULE__.{
     BothResource,
@@ -193,6 +194,32 @@ defmodule AshAi.Tool.ReadPageTest do
       assert Map.has_key?(props, "offset")
       refute Map.has_key?(props, "after")
       refute Map.has_key?(props, "before")
+    end
+  end
+
+  describe "malformed client parameters" do
+    test "rejects malformed sort, filter, offset, and cursors", %{
+      registry: %{"read_both" => read}
+    } do
+      secret = "bad-read-secret"
+
+      for arguments <- [
+            %{"sort" => [%{"field" => "name", "direction" => secret}]},
+            %{"sort" => [%{"field" => "name", "direction" => false}]},
+            %{"sort" => [%{"field" => [secret]}]},
+            %{"sort" => [secret]},
+            %{"sort" => secret},
+            %{"filter" => secret},
+            %{"offset" => secret},
+            %{"after" => [secret]},
+            %{"before" => [secret]}
+          ] do
+        assert {{:error, error}, log} = with_log(fn -> read.(arguments, context()) end)
+
+        refute error =~ "unexpected error occurred"
+        refute error =~ secret
+        refute log =~ secret
+      end
     end
   end
 

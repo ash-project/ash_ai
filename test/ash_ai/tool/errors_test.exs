@@ -133,14 +133,19 @@ defmodule AshAi.Tool.ErrorsTest do
 
       {result, log} = ExUnit.CaptureLog.with_log(fn -> Errors.format(error) end)
 
-      assert result =~
-               ~r/^recommendations\.0\.severity: unexpected error occurred \(error id: [^)]+\)$/
+      assert [_, error_id] =
+               Regex.run(
+                 ~r/^recommendations\.0\.severity: unexpected error occurred \(error id: ([^)]+)\)$/,
+                 result
+               )
 
       refute result =~ "internal detail"
-      assert log =~ "internal detail"
+      assert log =~ error_id
+      assert log =~ "AshAi.ToToolError not implemented for Ash.Error.Unknown.UnknownError"
+      refute log =~ "internal detail"
     end
 
-    test "never returns the text of a raised exception" do
+    test "redacts the text of a raised exception" do
       error =
         try do
           raise ArgumentError, "secret value 1234"
@@ -152,7 +157,11 @@ defmodule AshAi.Tool.ErrorsTest do
       [_, error_id] = Regex.run(~r/^unexpected error occurred \(error id: ([^)]+)\)$/, result)
 
       assert log =~ error_id
-      assert log =~ "secret value 1234"
+
+      assert log =~
+               "AshAi.ToToolError not implemented for #{inspect(hd(error.errors).__struct__)}"
+
+      refute log =~ "secret value 1234"
     end
 
     test "still prefixes path and field when both are present" do
