@@ -130,9 +130,9 @@ defmodule AshAi.Tool.Execution do
   defp run_read(resource, action, arguments, input, opts, nil, ctx) do
     ensure_allowed_action_parameters!(ctx.action_parameters, action.pagination, arguments)
     ensure_allowed_fields!(ctx.filterable_fields, filter_fields(arguments["filter"]), "filter on")
-    ensure_allowed_fields!(ctx.sortable_fields, sort_fields(arguments["sort"]), "sort on")
 
     sort = build_sort(arguments["sort"])
+    ensure_allowed_fields!(ctx.sortable_fields, sort_fields(arguments["sort"]), "sort on")
     limit = build_limit(arguments["limit"], action.pagination)
 
     query =
@@ -169,17 +169,25 @@ defmodule AshAi.Tool.Execution do
     |> serialize_record(resource, ctx)
   end
 
+  defp build_sort(nil), do: ""
+
   defp build_sort(sort) when is_list(sort) do
-    sort
-    |> Enum.map_join(",", fn map ->
-      case map["direction"] || "asc" do
-        "asc" -> map["field"]
-        "desc" -> "-#{map["field"]}"
+    Enum.map_join(sort, ",", fn entry ->
+      with %{"field" => field} when is_binary(field) <- entry,
+           direction when direction in [nil, "asc", "desc"] <- Map.get(entry, "direction") do
+        if direction == "desc", do: "-#{field}", else: field
+      else
+        _ ->
+          throw(
+            {:tool_error,
+             "Parameter `sort` entries must include a `field` string and optional `direction` of `asc` or `desc`."}
+          )
       end
     end)
   end
 
-  defp build_sort(_), do: ""
+  defp build_sort(_sort),
+    do: throw({:tool_error, "Parameter `sort` must be a list of sort objects."})
 
   # A tool's `filterable_fields`, `sortable_fields` and `aggregatable_fields` narrow
   # what its schema offers; requests naming any other field are refused rather
@@ -385,8 +393,8 @@ defmodule AshAi.Tool.Execution do
     Ash.Query.filter_input(query, normalize_condition(filter))
   end
 
-  defp apply_filter(query, input) do
-    Ash.Query.add_error(query, "Invalid filter condition: #{Jason.encode!(input)}")
+  defp apply_filter(_query, _input) do
+    throw({:tool_error, "Parameter `filter` must be a filter object or list of filter objects."})
   end
 
   defp normalize_condition(%{"field" => field, "operator" => op, "value" => value}),
