@@ -223,6 +223,29 @@ defmodule AshAi.Tool.ReadPageTest do
     end
   end
 
+  describe "malformed aggregate result types" do
+    test "return tool errors that say what is wrong", %{registry: %{"read_plain" => read}} do
+      for {aggregate, message} <- [
+            {%{"aggregate" => "median", "field" => "name"},
+             "result_type.aggregate: must be one of"},
+            {%{"aggregate" => 5, "field" => "name"}, "result_type.aggregate: must be one of"},
+            {%{"aggregate" => "max"}, "result_type.field: a field name is required"},
+            {%{"aggregate" => "max", "field" => ["name"]},
+             "result_type.field: a field name is required"},
+            {%{"aggregate" => "max", "field" => 5},
+             "result_type.field: a field name is required"},
+            {%{"aggregate" => "max", "field" => "nope"}, "result_type.field: no such field: nope"}
+          ] do
+        assert {{:error, error}, log} =
+                 with_log(fn -> read.(%{"result_type" => aggregate}, context()) end)
+
+        assert error =~ message
+        refute error =~ "unexpected error occurred"
+        assert log == ""
+      end
+    end
+  end
+
   describe "offset-paginated actions" do
     test "page by the limit and offset the action's preparations set", %{registry: registry} do
       {:ok, json, _page} =
