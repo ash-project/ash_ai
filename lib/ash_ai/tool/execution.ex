@@ -478,23 +478,28 @@ defmodule AshAi.Tool.Execution do
     resource = query.resource
 
     if aggregate_kind not in ["min", "max", "sum", "avg", "count"] do
-      raise "invalid aggregate function"
+      throw(
+        {:tool_error,
+         "result_type.aggregate: must be one of \"min\", \"max\", \"sum\", \"avg\", or \"count\"."}
+      )
     end
 
-    if !aggregate["field"] do
-      raise "missing field argument"
+    field_name = aggregate["field"]
+
+    if !is_binary(field_name) or field_name == "" do
+      throw({:tool_error, "result_type.field: a field name is required for aggregates."})
     end
 
-    ensure_allowed_fields!(ctx.aggregatable_fields, [aggregate["field"]], "aggregate")
+    ensure_allowed_fields!(ctx.aggregatable_fields, [field_name], "aggregate")
 
-    field = Ash.Resource.Info.field(resource, aggregate["field"])
+    field = Ash.Resource.Info.field(resource, field_name)
 
     if !field || !field.public? do
-      raise "no such field"
+      throw({:tool_error, "result_type.field: no such field: #{field_name}"})
     end
 
     aggregate_kind = String.to_existing_atom(aggregate_kind)
-    {field_type, field_constraints} = lookup_field_type(resource, aggregate["field"])
+    {field_type, field_constraints} = lookup_field_type(resource, field_name)
 
     {:ok, aggregate_type, aggregate_constraints} =
       Ash.Query.Aggregate.kind_to_type(aggregate_kind, field_type, field_constraints)
