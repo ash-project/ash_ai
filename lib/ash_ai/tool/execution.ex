@@ -397,14 +397,24 @@ defmodule AshAi.Tool.Execution do
     throw({:tool_error, "Parameter `filter` must be a filter object or list of filter objects."})
   end
 
-  defp normalize_condition(%{"field" => field, "operator" => op, "value" => value}),
-    do: %{field => %{op => value}}
+  defp normalize_condition(%{"field" => field, "operator" => op, "value" => value} = condition)
+       when map_size(condition) == 3,
+       do: %{field => %{op => value}}
 
-  defp normalize_condition(%{"and" => conditions}) when is_list(conditions),
-    do: %{"and" => Enum.map(conditions, &normalize_condition/1)}
+  # Keep every key: sibling keys in one filter map are ANDed, so only the
+  # values of `and`, `or` and `not` are rewritten.
+  defp normalize_condition(condition) when is_map(condition) do
+    Map.new(condition, fn
+      {key, conditions} when key in ["and", "or"] and is_list(conditions) ->
+        {key, Enum.map(conditions, &normalize_condition/1)}
 
-  defp normalize_condition(%{"or" => conditions}) when is_list(conditions),
-    do: %{"or" => Enum.map(conditions, &normalize_condition/1)}
+      {"not", inner} ->
+        {"not", normalize_condition(inner)}
+
+      other ->
+        other
+    end)
+  end
 
   defp normalize_condition(other), do: other
 
