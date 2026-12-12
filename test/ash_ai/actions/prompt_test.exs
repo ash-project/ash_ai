@@ -208,6 +208,41 @@ defmodule AshAi.Actions.PromptTest do
     end
   end
 
+  defmodule FakeReqLLMSchemaInLoop do
+    @moduledoc "Fake ReqLLM that calls a tool, then answers with the result as its last message"
+
+    def stream_text(model, messages, opts \\ []) do
+      send(self(), {:schema_in_loop_stream_called, opts})
+      count = Process.get({__MODULE__, :call_count}, 0)
+      Process.put({__MODULE__, :call_count}, count + 1)
+
+      chunk =
+        if count == 0,
+          do:
+            ReqLLM.StreamChunk.tool_call("prompt_extra_tool", %{"message" => "look"}, %{
+              id: "call_look",
+              index: 0
+            }),
+          else: ReqLLM.StreamChunk.text(~s({"result":"from the loop"}))
+
+      finish = if count == 0, do: :tool_calls, else: :stop
+
+      {:ok,
+       %ReqLLM.StreamResponse{
+         stream: [chunk, ReqLLM.StreamChunk.meta(%{finish_reason: finish})],
+         metadata_handle: AshAi.Test.StreamHelpers.metadata_handle(),
+         cancel: fn -> :ok end,
+         model: model,
+         context: ReqLLM.Context.new(messages)
+       }}
+    end
+
+    def generate_object(_model, _context, _schema, _opts \\ []) do
+      send(self(), :schema_in_loop_generate_object_called)
+      {:ok, %{object: %{"result" => "from generate_object"}}}
+    end
+  end
+
   defmodule Sentiment do
     use Ash.Resource, data_layer: :embedded
 
@@ -336,6 +371,84 @@ defmodule AshAi.Actions.PromptTest do
                         :trace_id,
                         "from_transform_flow_tool_loop"
                       )
+                }
+              end
+            )
+      end
+
+      action :analyze_with_schema_in_loop, :string do
+        description("Test asking for the result's format on every loop request")
+        argument(:text, :string, allow_nil?: false)
+
+        run prompt("anthropic:claude-sonnet-4-5",
+              prompt: "Use the extra tool for: <%= @input.arguments.text %>",
+              tools: [],
+              schema_in_loop: true,
+              req_llm: FakeReqLLMSchemaInLoop,
+              transform_flow: fn flow_state, _context ->
+                %{
+                  flow_state
+                  | extra_tools:
+                      flow_state.extra_tools ++ [AshAi.Actions.PromptTest.prompt_extra_tool()]
+                }
+              end
+            )
+      end
+
+      action :analyze_schema_in_loop_prose, :string do
+        description("Test schema_in_loop when the loop ends in prose")
+        argument(:text, :string, allow_nil?: false)
+
+        run prompt("anthropic:claude-sonnet-4-5",
+              prompt: "Use the extra tool for: <%= @input.arguments.text %>",
+              tools: [],
+              schema_in_loop: true,
+              req_llm: FakeReqLLMToolLoopWithOptsCapture,
+              transform_flow: fn flow_state, _context ->
+                %{
+                  flow_state
+                  | extra_tools:
+                      flow_state.extra_tools ++ [AshAi.Actions.PromptTest.prompt_extra_tool()]
+                }
+              end
+            )
+      end
+
+      action :analyze_schema_in_loop_openai, :string do
+        description("Test schema_in_loop on a provider it doesn't support yet")
+        argument(:text, :string, allow_nil?: false)
+
+        run prompt("openai:gpt-4o",
+              prompt: "Use the extra tool for: <%= @input.arguments.text %>",
+              tools: [],
+              schema_in_loop: true,
+              req_llm: FakeReqLLMToolLoopWithOptsCapture,
+              transform_flow: fn flow_state, _context ->
+                %{
+                  flow_state
+                  | extra_tools:
+                      flow_state.extra_tools ++ [AshAi.Actions.PromptTest.prompt_extra_tool()]
+                }
+              end
+            )
+      end
+
+      action :analyze_with_denied_tool, :string do
+        description("Test refusing a tool call with approve_tool_call")
+        argument(:text, :string, allow_nil?: false)
+
+        run prompt("openai:gpt-4o",
+              prompt: "Use the extra tool for: <%= @input.arguments.text %>",
+              tools: [],
+              req_llm: FakeReqLLMToolLoopWithOptsCapture,
+              approve_tool_call: fn %{name: "prompt_extra_tool"}, _context ->
+                {:deny, "Not for this action."}
+              end,
+              transform_flow: fn flow_state, _context ->
+                %{
+                  flow_state
+                  | extra_tools:
+                      flow_state.extra_tools ++ [AshAi.Actions.PromptTest.prompt_extra_tool()]
                 }
               end
             )
@@ -760,6 +873,65 @@ defmodule AshAi.Actions.PromptTest do
         assert [%{role: :assistant}, %{role: :user} = request] = Enum.take(context.messages, -2)
         assert content_contains?(request.content, "final answer in the required format")
       end
+    end
+
+    test "schema_in_loop asks for the result's format on every loop request, and takes its last message" do
+      Process.delete({FakeReqLLMSchemaInLoop, :call_count})
+
+      assert "from the loop" ==
+               TestResource
+               |> Ash.ActionInput.for_action(:analyze_with_schema_in_loop, %{text: "hello"})
+               |> Ash.run_action!()
+
+      for _request <- 1..2 do
+        assert_receive {:schema_in_loop_stream_called, opts}
+
+        assert %{format: %{type: "json_schema", schema: %{"properties" => %{"result" => _}}}} =
+                 opts[:provider_options][:output_config]
+      end
+
+      refute_received :schema_in_loop_generate_object_called
+    end
+
+    test "schema_in_loop asks for the result as usual when the loop's last message isn't it" do
+      Process.delete({FakeReqLLMToolLoopWithOptsCapture, :call_count})
+
+      assert "tool_loop_result" ==
+               TestResource
+               |> Ash.ActionInput.for_action(:analyze_schema_in_loop_prose, %{text: "hello"})
+               |> Ash.run_action!()
+
+      assert_receive {:prompt_generate_object_with_opts_called, _model, _context, _opts}
+    end
+
+    test "schema_in_loop leaves other providers' loops alone" do
+      Process.delete({FakeReqLLMToolLoopWithOptsCapture, :call_count})
+
+      assert "tool_loop_result" ==
+               TestResource
+               |> Ash.ActionInput.for_action(:analyze_schema_in_loop_openai, %{text: "hello"})
+               |> Ash.run_action!()
+
+      assert_receive {:prompt_tool_loop_stream_called, _model, _messages, opts}
+      refute opts[:provider_options][:output_config]
+      assert_receive {:prompt_generate_object_with_opts_called, _model, _context, _opts}
+    end
+
+    test "approve_tool_call refuses a call, which the model sees, and the loop goes on" do
+      Process.delete({FakeReqLLMToolLoopWithOptsCapture, :call_count})
+
+      assert "tool_loop_result" ==
+               TestResource
+               |> Ash.ActionInput.for_action(:analyze_with_denied_tool, %{text: "hello"})
+               |> Ash.run_action!()
+
+      refute_received {:prompt_extra_tool_called, _}
+      assert_receive {:prompt_generate_object_with_opts_called, _model, context, _opts}
+
+      assert Enum.any?(context.messages, fn message ->
+               message.role == :tool and
+                 content_contains?(message.content, "Not for this action.")
+             end)
     end
 
     test "transform_flow can append extra_tools and forward req_llm_opts into tool loops" do
