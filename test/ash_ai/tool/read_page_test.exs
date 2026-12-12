@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: MIT
 
 defmodule AshAi.Tool.ReadPageTest do
-  use ExUnit.Case, async: true
+  # Not async: a test here asserts nothing is logged, and captured logs include those of
+  # tests running alongside it.
+  use ExUnit.Case, async: false
   import ExUnit.CaptureLog
 
   alias __MODULE__.{
