@@ -757,6 +757,51 @@ defmodule AshAi.ToolLoopTest do
     assert ReqLLM.ToolResult.output_from_message(tool_message) == %{"echo" => "hello"}
   end
 
+  describe "queued_messages" do
+    setup do
+      Process.delete({FakeReqLLMRequestMessagesCapture, :call_count})
+      test = self()
+
+      queued = fn ->
+        send(test, :asked_for_queued)
+
+        if Process.put(:queued_given, true),
+          do: [],
+          else: [Context.user("Also, it's raining.")]
+      end
+
+      opts = [
+        tools: false,
+        extra_tools: [plain_extra_tool()],
+        model: "openai:gpt-4o",
+        req_llm: FakeReqLLMRequestMessagesCapture,
+        queued_messages: queued
+      ]
+
+      Process.delete(:queued_given)
+      %{opts: opts}
+    end
+
+    test "what's queued joins the conversation after a tool round, before the next request",
+         %{opts: opts} do
+      events = [Context.user("Say hello.")] |> ToolLoop.stream(opts) |> Enum.to_list()
+
+      assert_receive {:tool_loop_request_messages, _first}
+      assert_receive {:tool_loop_request_messages, second}
+      assert [%{role: :tool}, %{role: :user} = queued] = Enum.take(second, -2)
+      assert content_text(queued) == "Also, it's raining."
+
+      # Emitted like every message the loop adds, and kept in the result.
+      assert Enum.any?(events, &match?({:message, %{role: :user}}, &1))
+      assert {:done, %ToolLoop.Result{messages: messages}} = List.last(events)
+      assert Enum.any?(messages, &(&1 == queued))
+
+      # Asked once: after the tool round, not once the model has answered.
+      assert_received :asked_for_queued
+      refute_received :asked_for_queued
+    end
+  end
+
   describe "system_prompt" do
     setup do
       Process.delete({FakeReqLLMRequestMessagesCapture, :call_count})
@@ -1124,6 +1169,9 @@ defmodule AshAi.ToolLoopTest do
       end
     )
   end
+
+  defp content_text(%{content: content}),
+    do: content |> List.wrap() |> Enum.map_join(&Map.get(&1, :text, ""))
 
   defp plain_extra_tool do
     ReqLLM.Tool.new!(

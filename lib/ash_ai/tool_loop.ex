@@ -44,6 +44,18 @@ if Code.ensure_loaded?(ReqLLM) do
     to replay turns exactly, which keeps prompt caching and reasoning intact
     across turns and lets a paused turn resume later.
 
+    ## Queued messages
+
+    Pass `:queued_messages`, a function returning messages to add, to let a
+    conversation take in what arrives while the loop works, as a chat does with
+    messages a user sends while the model is still busy. It's called after each
+    round of tool calls, before the next request, and what it returns joins the
+    conversation after the round's tool results, so the model answers with them in
+    mind. Each is emitted as `{:message, message}`, like every message the loop adds.
+    It isn't called once the model has answered (a turn with no tool calls), or
+    when the loop stops for approvals: messages left over then belong to the next
+    turn.
+
     ## Tool search
 
     Pass `tool_search: true` (or options) to defer tools until the model
@@ -212,6 +224,7 @@ if Code.ensure_loaded?(ReqLLM) do
         registry: registry,
         approve_tool_call: opts.approve_tool_call,
         approvals: opts.approvals,
+        queued_messages: opts.queued_messages,
         tool_result_images: opts.tool_result_images,
         req_llm_opts: opts.req_llm_opts,
         context: context,
@@ -307,9 +320,11 @@ if Code.ensure_loaded?(ReqLLM) do
 
     defp next_stream_chunk(%{state: :tools, pending_tool_calls: []} = state) do
       iteration = state.iteration + 1
+      queued = queued_messages(state.queued_messages)
 
-      {[{:iteration, %IterationEvent{iteration: iteration}}],
-       %{state | state: :running, iteration: iteration}}
+      {Enum.map(queued, &{:message, &1}) ++
+         [{:iteration, %IterationEvent{iteration: iteration}}],
+       %{state | state: :running, iteration: iteration, messages: state.messages ++ queued}}
     end
 
     defp next_stream_chunk(%{state: :tools, pending_tool_calls: [call | rest]} = state) do
@@ -585,6 +600,9 @@ if Code.ensure_loaded?(ReqLLM) do
       do: resolve_model(model.(), opts)
 
     defp resolve_model(model, _opts), do: ReqLLM.model!(model)
+
+    defp queued_messages(nil), do: []
+    defp queued_messages(fun), do: List.wrap(fun.())
 
     defp run_single_tool(tool_call, registry, ctx) do
       fun = Map.get(registry, tool_call.name)

@@ -636,6 +636,15 @@ defmodule AshAi do
           `status: :awaiting_approval`. See "Approvals" in `AshAi.ToolLoop`.
           """
         ],
+        queued_messages: [
+          type: {:fun, 0},
+          doc: """
+          Called after each round of tool calls, before the next request: returns
+          messages to add to the conversation (for example, what a user sent while the
+          loop was working), which the model sees in that request. Return `[]` for none.
+          See "Queued messages" in `AshAi.ToolLoop`.
+          """
+        ],
         approvals: [
           type: {:map, :string, :any},
           default: %{},
