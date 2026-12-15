@@ -210,6 +210,56 @@ defmodule AshAi.ToolQueryFieldsTest do
     end
   end
 
+  describe "filter conditions next to and/or/not" do
+    setup do
+      Ash.create!(Widget, %{name: "a", price: 1})
+      Ash.create!(Widget, %{name: "b", price: 2})
+      Ash.create!(Widget, %{name: "c", price: 3})
+      :ok
+    end
+
+    @name_a_or_b [
+      %{"field" => "name", "operator" => "eq", "value" => "a"},
+      %{"field" => "name", "operator" => "eq", "value" => "b"}
+    ]
+
+    test "a field next to an `or` group is kept" do
+      assert filtered_names(%{"or" => @name_a_or_b, "price" => %{"gt" => 1}}) == ["b"]
+    end
+
+    test "a field next to an `and` group is kept" do
+      filter = %{
+        "and" => [%{"field" => "price", "operator" => "gt", "value" => 1}],
+        "name" => %{"eq" => "c"}
+      }
+
+      assert filtered_names(filter) == ["c"]
+    end
+
+    test "`and` and `or` in the same map both apply" do
+      filter = %{
+        "and" => [%{"field" => "price", "operator" => "gt", "value" => 1}],
+        "or" => @name_a_or_b
+      }
+
+      assert filtered_names(filter) == ["b"]
+    end
+
+    test "`not` around a field/operator/value condition is applied" do
+      filter = %{"not" => %{"field" => "name", "operator" => "eq", "value" => "a"}}
+
+      assert filtered_names(filter) == ["b", "c"]
+    end
+
+    test "counts respect a field next to an `or` group" do
+      assert {:ok, "1", _} =
+               execute(:read_widgets, %{
+                 "result_type" => "count",
+                 "filter" => %{"or" => @name_a_or_b, "price" => %{"gt" => 1}}
+               })
+    end
+  end
+
   describe "compile-time validation" do
     test "rejects unknown fields" do
       assert_raise Spark.Error.DslError, ~r/`:nope` is not a valid attribute/, fn ->
@@ -249,6 +299,16 @@ defmodule AshAi.ToolQueryFieldsTest do
   defp schema(name), do: name |> tool() |> AshAi.Tools.parameter_schema(strict: false)
 
   defp execute(name, arguments), do: name |> tool() |> AshAi.Tools.execute(arguments, %{})
+
+  defp filtered_names(filter) do
+    assert {:ok, json, _} = execute(:read_widgets, %{"filter" => filter})
+
+    json
+    |> Jason.decode!()
+    |> Map.fetch!("results")
+    |> Enum.map(& &1["name"])
+    |> Enum.sort()
+  end
 
   defp define_domain(tool) do
     Module.create(
