@@ -78,8 +78,8 @@ if Code.ensure_loaded?(ReqLLM) do
     - `:verbose?` - When true, logs tool-loop lifecycle events with `Logger.debug/1`.
     - `:response_schema` - A JSON Schema for the result, or a function returning one. See below.
     - `:schema_in_loop` - When tools are used, ask for the result's format on every
-      request of the tool loop, so its last message is the result. Anthropic only for now;
-      see below.
+      request of the tool loop, so its last message is the result. Defaults to `true`;
+      applies to Anthropic and OpenAI models with JSON Schema support. See below.
     - `:cast_response` - A function turning the model's response into the return type. See below.
 
     ## Dynamic response schemas
@@ -136,17 +136,22 @@ if Code.ensure_loaded?(ReqLLM) do
 
     ## The result's format in the tool loop
 
-    By default, a prompt action that uses tools runs its tool loop, then asks for the
-    result in a separate structured-output request. That request changes the output
-    format, which Anthropic's prompt cache treats as a new prompt, so the whole
-    conversation is sent again at full price, and the model answers twice.
+    A prompt action that uses tools asks for the result's format on every request of its
+    tool loop (ReqLLM's `output:` option, sent alongside the tools). The model calls
+    tools as usual and its last message is the result, so no further request is needed.
 
-    With `schema_in_loop: true` on an Anthropic model, every request of the loop asks
-    for the result's format (`output_config.format`). The model calls tools as usual and
-    its last message is the result, so there is no further request and the cache holds
-    throughout. It writes nothing but the result: text between tool calls is left out.
-    If the last message isn't the result (or the model isn't Anthropic's), the result is
-    asked for as usual.
+    The alternative is a separate structured-output request after the loop. That
+    request changes the output format, which Anthropic's prompt cache treats as a new
+    prompt, so the whole conversation is sent again at full price, and the model
+    answers twice.
+
+    This needs a provider that accepts a response format together with tools: Anthropic,
+    and OpenAI models with JSON Schema support. Elsewhere, or when the last message isn't
+    the result, the result is asked for in a separate request.
+
+    On Anthropic, the model writes nothing but the result: text between tool calls is
+    left out (thinking is unaffected). Pass `schema_in_loop: false` to always use the
+    separate request instead.
 
     ## Model metadata
 
@@ -409,31 +414,26 @@ if Code.ensure_loaded?(ReqLLM) do
       end
     end
 
-    # `schema_in_loop: true`: each loop request asks for the result's format, so the
-    # loop's last message is the result. Anthropic's `output_config.format` only; other
-    # providers keep the separate request.
+    # Each loop request asks for the result's format, so the loop's last message is the
+    # result. Only where ReqLLM sends the format alongside the tools; other providers
+    # force a `structured_output` tool call instead, which would keep the model from
+    # calling ours, so they keep the separate request.
     defp maybe_put_schema_in_loop(flow_state, schema, opts) do
-      if Keyword.get(opts, :schema_in_loop, false) and provider(flow_state.model) == :anthropic do
-        format = %{type: "json_schema", schema: anthropic_schema(schema)}
-
+      if Keyword.get(opts, :schema_in_loop, true) and format_with_tools?(flow_state.model) do
         req_llm_opts =
-          Keyword.update(
-            flow_state.req_llm_opts,
-            :provider_options,
-            [output_config: %{format: format}],
-            fn provider_opts ->
-              Keyword.update(
-                provider_opts,
-                :output_config,
-                %{format: format},
-                &Map.put(&1, :format, format)
-              )
-            end
-          )
+          Keyword.put(flow_state.req_llm_opts, :output, ReqLLM.Output.object(schema))
 
         {true, %{flow_state | req_llm_opts: req_llm_opts}}
       else
         {false, flow_state}
+      end
+    end
+
+    defp format_with_tools?(model) do
+      case ReqLLM.model(model) do
+        {:ok, %{provider: :anthropic}} -> true
+        {:ok, %{provider: :openai} = model} -> ReqLLM.ModelHelpers.json_schema?(model)
+        _ -> false
       end
     end
 
@@ -447,41 +447,6 @@ if Code.ensure_loaded?(ReqLLM) do
     end
 
     defp result_from_loop(_result), do: :error
-
-    # What Anthropic's structured outputs accept, as ReqLLM sends for `generate_object`:
-    # no numeric or length constraints, and every object property required.
-    defp anthropic_schema(%{} = schema) do
-      schema
-      |> Map.drop(["minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"])
-      |> Map.new(fn
-        {"properties", props} when is_map(props) ->
-          {"properties", Map.new(props, fn {k, v} -> {k, anthropic_schema(v)} end)}
-
-        {k, v} when is_map(v) ->
-          {k, anthropic_schema(v)}
-
-        {k, v} when is_list(v) ->
-          {k, Enum.map(v, &anthropic_schema/1)}
-
-        {k, v} ->
-          {k, v}
-      end)
-      |> require_all_properties()
-    end
-
-    defp anthropic_schema(value), do: value
-
-    defp require_all_properties(%{"type" => "object", "properties" => props} = schema),
-      do: Map.merge(schema, %{"required" => Map.keys(props), "additionalProperties" => false})
-
-    defp require_all_properties(schema), do: schema
-
-    defp provider(model) do
-      case ReqLLM.model(model) do
-        {:ok, %{provider: provider}} -> provider
-        _ -> nil
-      end
-    end
 
     # Nothing waits for approval in a prompt action.
     defp approve_tool_call(nil), do: nil

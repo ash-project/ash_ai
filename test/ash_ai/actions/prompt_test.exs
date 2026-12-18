@@ -377,13 +377,31 @@ defmodule AshAi.Actions.PromptTest do
       end
 
       action :analyze_with_schema_in_loop, :string do
-        description("Test asking for the result's format on every loop request")
+        description("Test the result's format on every loop request, by default")
         argument(:text, :string, allow_nil?: false)
 
         run prompt("anthropic:claude-sonnet-4-5",
               prompt: "Use the extra tool for: <%= @input.arguments.text %>",
               tools: [],
-              schema_in_loop: true,
+              req_llm: FakeReqLLMSchemaInLoop,
+              transform_flow: fn flow_state, _context ->
+                %{
+                  flow_state
+                  | extra_tools:
+                      flow_state.extra_tools ++ [AshAi.Actions.PromptTest.prompt_extra_tool()]
+                }
+              end
+            )
+      end
+
+      action :analyze_schema_in_loop_off, :string do
+        description("Test opting out of schema_in_loop")
+        argument(:text, :string, allow_nil?: false)
+
+        run prompt("anthropic:claude-sonnet-4-5",
+              prompt: "Use the extra tool for: <%= @input.arguments.text %>",
+              tools: [],
+              schema_in_loop: false,
               req_llm: FakeReqLLMSchemaInLoop,
               transform_flow: fn flow_state, _context ->
                 %{
@@ -402,7 +420,6 @@ defmodule AshAi.Actions.PromptTest do
         run prompt("anthropic:claude-sonnet-4-5",
               prompt: "Use the extra tool for: <%= @input.arguments.text %>",
               tools: [],
-              schema_in_loop: true,
               req_llm: FakeReqLLMToolLoopWithOptsCapture,
               transform_flow: fn flow_state, _context ->
                 %{
@@ -414,14 +431,31 @@ defmodule AshAi.Actions.PromptTest do
             )
       end
 
+      action :analyze_schema_in_loop_openai_json_schema, :string do
+        description("Test schema_in_loop on an OpenAI model with JSON Schema support")
+        argument(:text, :string, allow_nil?: false)
+
+        run prompt("openai:gpt-5",
+              prompt: "Use the extra tool for: <%= @input.arguments.text %>",
+              tools: [],
+              req_llm: FakeReqLLMSchemaInLoop,
+              transform_flow: fn flow_state, _context ->
+                %{
+                  flow_state
+                  | extra_tools:
+                      flow_state.extra_tools ++ [AshAi.Actions.PromptTest.prompt_extra_tool()]
+                }
+              end
+            )
+      end
+
       action :analyze_schema_in_loop_openai, :string do
-        description("Test schema_in_loop on a provider it doesn't support yet")
+        description("Test schema_in_loop on a model without JSON Schema support")
         argument(:text, :string, allow_nil?: false)
 
         run prompt("openai:gpt-4o",
               prompt: "Use the extra tool for: <%= @input.arguments.text %>",
               tools: [],
-              schema_in_loop: true,
               req_llm: FakeReqLLMToolLoopWithOptsCapture,
               transform_flow: fn flow_state, _context ->
                 %{
@@ -875,7 +909,7 @@ defmodule AshAi.Actions.PromptTest do
       end
     end
 
-    test "schema_in_loop asks for the result's format on every loop request, and takes its last message" do
+    test "by default, every loop request asks for the result's format, and its last message is the result" do
       Process.delete({FakeReqLLMSchemaInLoop, :call_count})
 
       assert "from the loop" ==
@@ -886,11 +920,39 @@ defmodule AshAi.Actions.PromptTest do
       for _request <- 1..2 do
         assert_receive {:schema_in_loop_stream_called, opts}
 
-        assert %{format: %{type: "json_schema", schema: %{"properties" => %{"result" => _}}}} =
-                 opts[:provider_options][:output_config]
+        assert %ReqLLM.Output{type: :object, schema: %{"properties" => %{"result" => _}}} =
+                 opts[:output]
       end
 
       refute_received :schema_in_loop_generate_object_called
+    end
+
+    test "schema_in_loop works the same on OpenAI models with JSON Schema support" do
+      Process.delete({FakeReqLLMSchemaInLoop, :call_count})
+
+      assert "from the loop" ==
+               TestResource
+               |> Ash.ActionInput.for_action(:analyze_schema_in_loop_openai_json_schema, %{
+                 text: "hello"
+               })
+               |> Ash.run_action!()
+
+      assert_receive {:schema_in_loop_stream_called, opts}
+      assert %ReqLLM.Output{type: :object} = opts[:output]
+      refute_received :schema_in_loop_generate_object_called
+    end
+
+    test "schema_in_loop: false always asks for the result in a separate request" do
+      Process.delete({FakeReqLLMSchemaInLoop, :call_count})
+
+      assert "from generate_object" ==
+               TestResource
+               |> Ash.ActionInput.for_action(:analyze_schema_in_loop_off, %{text: "hello"})
+               |> Ash.run_action!()
+
+      assert_receive {:schema_in_loop_stream_called, opts}
+      refute opts[:output]
+      assert_received :schema_in_loop_generate_object_called
     end
 
     test "schema_in_loop asks for the result as usual when the loop's last message isn't it" do
@@ -904,7 +966,7 @@ defmodule AshAi.Actions.PromptTest do
       assert_receive {:prompt_generate_object_with_opts_called, _model, _context, _opts}
     end
 
-    test "schema_in_loop leaves other providers' loops alone" do
+    test "schema_in_loop leaves models without a format alongside tools alone" do
       Process.delete({FakeReqLLMToolLoopWithOptsCapture, :call_count})
 
       assert "tool_loop_result" ==
@@ -913,7 +975,7 @@ defmodule AshAi.Actions.PromptTest do
                |> Ash.run_action!()
 
       assert_receive {:prompt_tool_loop_stream_called, _model, _messages, opts}
-      refute opts[:provider_options][:output_config]
+      refute opts[:output]
       assert_receive {:prompt_generate_object_with_opts_called, _model, _context, _opts}
     end
 
