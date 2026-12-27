@@ -302,7 +302,8 @@ if Code.ensure_loaded?(ReqLLM) do
         tool_selection: Keyword.get(opts, :tools, false),
         extra_tools: Keyword.get(opts, :extra_tools, []),
         max_iterations: Keyword.get(opts, :max_iterations, :infinity),
-        strict: Keyword.get(opts, :strict, true),
+        # The tool loop's schemas; the result's stays strict-shaped unless `strict: false`.
+        strict: Keyword.get(opts, :strict, false),
         verbose?: Keyword.get(opts, :verbose?, false),
         on_tool_start: opts[:on_tool_start],
         on_tool_end: opts[:on_tool_end],

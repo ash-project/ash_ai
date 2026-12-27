@@ -18,7 +18,7 @@ defmodule AshAi.Actions.Prompt.FlowState do
     tool_selection: false,
     extra_tools: [],
     max_iterations: :infinity,
-    strict: true,
+    strict: false,
     verbose?: false,
     on_tool_start: nil,
     on_tool_end: nil,

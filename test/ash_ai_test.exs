@@ -115,6 +115,25 @@ defmodule AshAiTest do
       assert Map.has_key?(schema["properties"], "sort")
     end
 
+    test "tool schemas are plain by default: optional inputs stay optional, not nullable" do
+      default = AshAi.list_tools(actions: [{Artist, [:update]}])
+      relaxed = AshAi.list_tools(actions: [{Artist, [:update]}], strict: false)
+      strict = AshAi.list_tools(actions: [{Artist, [:update]}], strict: true)
+
+      input = fn [tool] -> tool.parameter_schema["properties"]["input"] end
+
+      assert input.(default) == input.(relaxed)
+      assert input.(default)["required"] in [nil, []]
+      refute inspect(input.(default)) =~ "null"
+
+      strict_input = input.(strict)
+
+      assert Enum.sort(strict_input["required"]) ==
+               Enum.sort(Map.keys(strict_input["properties"]))
+
+      assert inspect(strict_input) =~ "null"
+    end
+
     test "filter schema defaults to a compact described object in both modes" do
       strict_tools = AshAi.list_tools(actions: [{Artist, [:read]}], strict: true)
       relaxed_tools = AshAi.list_tools(actions: [{Artist, [:read]}], strict: false)

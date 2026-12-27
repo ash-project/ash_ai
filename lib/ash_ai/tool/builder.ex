@@ -31,7 +31,7 @@ if Code.ensure_loaded?(ReqLLM) do
     """
     def build(%AshAi.Tool{} = tool_def, opts \\ []) do
       name = to_string(tool_def.name)
-      strict? = Keyword.get(opts, :strict, true)
+      strict? = Keyword.get(opts, :strict, false)
 
       description = AshAi.Tools.description(tool_def)
 

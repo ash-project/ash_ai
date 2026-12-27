@@ -28,7 +28,7 @@ defmodule AshAi.Tools do
   Delegates to `AshAi.Tool.Schema.for_tool/1`.
   """
   def parameter_schema(%Tool{} = tool, opts \\ []) do
-    strict? = Keyword.get(opts, :strict, true)
+    strict? = Keyword.get(opts, :strict, false)
     Schema.for_tool(tool, strict?: strict?)
   end
 

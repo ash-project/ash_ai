@@ -563,18 +563,19 @@ defmodule AshAi do
         ],
         strict: [
           type: :boolean,
-          default: true,
+          default: false,
           doc: """
           Whether to use strict schema mode when generating tool parameter schemas.
 
-          When `true` (the default), applies OpenAI-compatible strict schema transformation: all objects get
+          When `true`, applies OpenAI-compatible strict schema transformation: all objects get
           `additionalProperties: false`, all properties are included in `required`,
           and optional properties are wrapped in `anyOf: [null, type]`.
 
-          Set to `false` when using providers that do not support this schema format.
-          For example, Google Gemini rejects `additionalProperties` in function declarations.
+          A model then sends `null` for every optional input it doesn't mean to give, and that
+          `null` reaches the action (an update writes it).
 
-          When `false`, `additionalProperties` is stripped from the schema and no
+          When `false` (the default), optional inputs stay optional, `additionalProperties` is
+          stripped from the schema (Google Gemini rejects it in function declarations), and no
           `anyOf` null-wrapping is applied.
           """
         ],
