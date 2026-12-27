@@ -11,6 +11,43 @@ See [Conventional Commits](Https://conventionalcommits.org) for commit guideline
 
 <!-- changelog -->
 
+## [v1.6.0](https://github.com/ash-project/ash_ai/compare/v1.5.6...v1.6.0) (2026-12-27)
+
+
+
+
+### Features:
+
+* queued_messages for ToolLoop by [@zachdaniel](https://github.com/zachdaniel)
+
+* schema_in_loop and approve_tool_call for prompt actions by [@zachdaniel](https://github.com/zachdaniel)
+
+* let on_tool_end replace or reject a tool result (#281) by [@lukegalea](https://github.com/lukegalea) [(#281)](https://github.com/ash-project/ash_ai/pull/281)
+
+* embedding uses calculation and loads (#277) by Melissard02 [(#277)](https://github.com/ash-project/ash_ai/pull/277)
+
+### Improvements:
+
+* better defaults for `strict` option by [@zachdaniel](https://github.com/zachdaniel)
+
+* let a type describe its own JSON Schema in tool inputs (#276) by [@sebastianseilund](https://github.com/sebastianseilund) [(#276)](https://github.com/ash-project/ash_ai/pull/276)
+
+### Bug Fixes:
+
+* keep filter conditions next to and/or/not (#287) by BBopsCode [(#287)](https://github.com/ash-project/ash_ai/pull/287)
+
+* return tool errors for malformed aggregate result types (#285) by ARAYN7011 [(#285)](https://github.com/ash-project/ash_ai/pull/285)
+
+* return tool errors for malformed read params (#284) by jeffhuen [(#284)](https://github.com/ash-project/ash_ai/pull/284)
+
+* enforce action_parameters at tool execution time (#282) by jeffhuen [(#282)](https://github.com/ash-project/ash_ai/pull/282)
+
+* make optional enums nullable with anyOf in strict schemas by [@zachdaniel](https://github.com/zachdaniel)
+
+* keep annotation keywords when making a strict schema by [@zachdaniel](https://github.com/zachdaniel)
+
+* return string tool results as text, not as a JSON string (#275) by [@sebastianseilund](https://github.com/sebastianseilund) [(#275)](https://github.com/ash-project/ash_ai/pull/275)
+
 ## [v1.5.6](https://github.com/ash-project/ash_ai/compare/v1.5.5...v1.5.6) (2026-11-16)
 
 
