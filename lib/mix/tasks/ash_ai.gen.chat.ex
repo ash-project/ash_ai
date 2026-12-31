@@ -103,7 +103,9 @@ defmodule Mix.Tasks.AshAi.Gen.Chat.Docs do
     * `ash_phoenix` - for forms and code interfaces
     * `ash_oban` - for background job processing
     * `mdex` - for Markdown rendering in the UI
+    * `mdex_native` - the Markdown parser used by `mdex`
     * `lumis` - for syntax highlighting in rendered Markdown code blocks
+    * `lumis_wasm_bundle_common` - Bundle of common languages, see https://docs.lumis.sh/reference/languages
 
     ### Domain Module (`YourApp.Chat`)
 
@@ -447,20 +449,38 @@ if Code.ensure_loaded?(Igniter) do
         if Igniter.Project.Deps.has_dep?(igniter, :mdex) do
           {igniter, false}
         else
-          {Igniter.Project.Deps.add_dep(igniter, {:mdex, "~> 0.7"}), true}
+          {Igniter.Project.Deps.add_dep(igniter, {:mdex, "~> 0.16"}), true}
+        end
+
+      # MDEx.Parser comes with MDEx 0.16, which needs a separate parser package
+      needs_parser? = install_mdex? || Code.ensure_loaded?(MDEx.Parser)
+
+      {igniter, install_mdex_native?} =
+        if !needs_parser? || Igniter.Project.Deps.has_dep?(igniter, :mdex_native) ||
+             Igniter.Project.Deps.has_dep?(igniter, :mdex_pure) do
+          {igniter, false}
+        else
+          {Igniter.Project.Deps.add_dep(igniter, {:mdex_native, "~> 0.5"}), true}
         end
 
       {igniter, install_lumis?} =
         if Igniter.Project.Deps.has_dep?(igniter, :lumis) do
           {igniter, false}
         else
-          {Igniter.Project.Deps.add_dep(igniter, {:lumis, "~> 0.1"}), true}
+          {Igniter.Project.Deps.add_dep(igniter, {:lumis, "~> 0.10"}), true}
+        end
+
+      {igniter, install_lumis_languages?} =
+        if Igniter.Project.Deps.has_dep?(igniter, :lumis_wasm_bundle_common) do
+          {igniter, false}
+        else
+          {Igniter.Project.Deps.add_dep(igniter, {:lumis_wasm_bundle_common, "~> 0.1"}), true}
         end
 
       igniter
       |> then(fn igniter ->
         if install_req_llm? || install_ash_phoenix? || install_ash_oban? || install_mdex? ||
-             install_lumis? do
+             install_mdex_native? || install_lumis? || install_lumis_languages? do
           if igniter.assigns[:test_mode?] do
             igniter
           else
@@ -2422,6 +2442,16 @@ if Code.ensure_loaded?(Igniter) do
               github_pre_lang: true,
               unsafe: true
             ],
+            syntax_highlight: [
+              engine: :lumis,
+              opts: [
+                formatter:
+                  {:html_multi_themes,
+                   themes: [light: "github_light", dark: "github_dark"],
+                   default_theme: "light-dark()",
+                   pre_class: "overflow-x-auto"}
+              ]
+            ],
             sanitize: MDEx.Document.default_sanitize_options()
           )
           |> case do
@@ -2912,6 +2942,16 @@ if Code.ensure_loaded?(Igniter) do
           render: [
             github_pre_lang: true,
             unsafe: true
+          ],
+          syntax_highlight: [
+            engine: :lumis,
+            opts: [
+              formatter:
+                {:html_multi_themes,
+                 themes: [light: "github_light", dark: "github_dark"],
+                 default_theme: "light-dark()",
+                 pre_class: "overflow-x-auto"}
+            ]
           ],
           sanitize: MDEx.Document.default_sanitize_options()
         )

@@ -381,20 +381,80 @@ defmodule Mix.Tasks.AshAi.Gen.ChatTest do
     refute component_content =~ "defp tool_result_preview("
   end
 
-  test "generated UI includes Lumis and MDEx native config", %{argv: argv} do
+  test "generated UI renders Markdown with MDEx and highlights code with Lumis", %{argv: argv} do
     argv = argv ++ ["--live", "--live-component"]
 
-    phx_test_project()
-    |> Igniter.compose_task("ash_ai.gen.chat", argv)
-    |> assert_has_patch("mix.exs", """
-    + |{:mdex, "~> 0.7"}
-    """)
-    |> assert_has_patch("mix.exs", """
-    + |{:lumis, "~> 0.1"}
-    """)
-    |> assert_has_patch("config/config.exs", """
-    + |config :mdex_native, syntax_highlighter: :lumis
-    """)
-    |> apply_igniter!()
+    igniter =
+      phx_test_project()
+      |> Igniter.compose_task("ash_ai.gen.chat", argv)
+      |> assert_has_patch("mix.exs", """
+      + |{:mdex, "~> 0.16"}
+      """)
+      |> assert_has_patch("mix.exs", """
+      + |{:mdex_native, "~> 0.5"}
+      """)
+      |> assert_has_patch("mix.exs", """
+      + |{:lumis, "~> 0.10"}
+      """)
+      |> assert_has_patch("mix.exs", """
+      + |{:lumis_wasm_bundle_common, "~> 0.1"}
+      """)
+      |> assert_has_patch("config/config.exs", """
+      + |config :mdex_native, syntax_highlighter: :lumis
+      """)
+      |> apply_igniter!()
+
+    for path <- ["lib/test_web/live/chat_live.ex", "lib/test_web/chat_component.ex"] do
+      content = igniter.rewrite.sources[path] |> Rewrite.Source.get(:content)
+      assert content =~ "engine: :lumis"
+      assert content =~ ~s(themes: [light: "github_light", dark: "github_dark"])
+    end
+  end
+
+  describe "in a project that already has mdex" do
+    test "adds the parser when mdex needs one", %{argv: argv} do
+      define_mdex_parser()
+      mix_exs = gen_chat_with_deps(argv, [{:mdex, "~> 0.7"}])
+
+      assert mix_exs =~ ~s({:mdex, "~> 0.7"})
+      assert mix_exs =~ ~s({:mdex_native, "~> 0.5"})
+    end
+
+    test "doesn't add the parser when mdex is older than 0.16", %{argv: argv} do
+      mix_exs = gen_chat_with_deps(argv, [{:mdex, "~> 0.7"}])
+
+      assert mix_exs =~ ~s({:mdex, "~> 0.7"})
+      refute mix_exs =~ ":mdex_native"
+      assert mix_exs =~ ":lumis_wasm_bundle_common"
+    end
+
+    test "keeps the parser the project already has", %{argv: argv} do
+      define_mdex_parser()
+      mix_exs = gen_chat_with_deps(argv, [{:mdex, "~> 0.16"}, {:mdex_pure, "~> 0.1"}])
+
+      assert mix_exs =~ ~s({:mdex_pure, "~> 0.1"})
+      refute mix_exs =~ ":mdex_native"
+    end
+  end
+
+  # The generator looks for this module to tell if the installed mdex needs a parser
+  defp define_mdex_parser do
+    Module.create(MDEx.Parser, nil, Macro.Env.location(__ENV__))
+
+    on_exit(fn ->
+      :code.purge(MDEx.Parser)
+      :code.delete(MDEx.Parser)
+    end)
+  end
+
+  defp gen_chat_with_deps(argv, deps) do
+    igniter =
+      deps
+      |> Enum.reduce(phx_test_project(), &Igniter.Project.Deps.add_dep(&2, &1))
+      |> apply_igniter!()
+      |> Igniter.compose_task("ash_ai.gen.chat", argv ++ ["--live"])
+      |> apply_igniter!()
+
+    Rewrite.Source.get(igniter.rewrite.sources["mix.exs"], :content)
   end
 end
