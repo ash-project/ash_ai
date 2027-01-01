@@ -10,7 +10,7 @@ Documentation for `AshAi`.
 
 
 ### Nested DSLs
- * [tool](#tools-tool)
+ * [tool](#toolstool)
    * argument
 
 
@@ -31,7 +31,7 @@ option allows including private attributes in the response data.
 
 
 ### Nested DSLs
- * [argument](#tools-tool-argument)
+ * [argument](#toolstoolargument)
 
 
 ### Examples
@@ -172,7 +172,7 @@ Target: `AshAi.Tool`
 
 
 ### Nested DSLs
- * [full_text](#vectorize-full_text)
+ * [full_text](#vectorizefull_text)
 
 
 
@@ -204,8 +204,8 @@ Target: `AshAi.Tool`
 
 | Name | Type | Default | Docs |
 |------|------|---------|------|
-| [`text`](#vectorize-full_text-text){: #vectorize-full_text-text .spark-required} | `(any -> any) \| atom` |  | A function or the name of a calculation whose value will be vectorized |
-| [`name`](#vectorize-full_text-name){: #vectorize-full_text-name } | `atom` | `:full_text_vector` | The name of the attribute to store the text vector in |
+| [`text`](#vectorizefull_text){: #vectorize-full_text-text .spark-required} | `(any -> any) \| atom` |  | A function or the name of a calculation whose value will be vectorized |
+| [`name`](#vectorizefull_text){: #vectorize-full_text-name } | `atom` | `:full_text_vector` | The name of the attribute to store the text vector in |
 | [`used_attributes`](#vectorize-full_text-used_attributes){: #vectorize-full_text-used_attributes } | `list(atom)` |  | If set, a vector is only regenerated when these attributes are changed |
 
 
@@ -269,15 +269,15 @@ mcp_resource :artist_photo, "artists://{id}/photo", Artist, :photo, contents: &M
 
 | Name | Type | Default | Docs |
 |------|------|---------|------|
-| [`name`](#mcp_resources-mcp_resource-name){: #mcp_resources-mcp_resource-name .spark-required} | `atom` |  |  |
+| [`name`](#mcp_resourcesmcp_resource){: #mcp_resources-mcp_resource-name .spark-required} | `atom` |  |  |
 | [`uri`](#mcp_resources-mcp_resource-uri){: #mcp_resources-mcp_resource-uri .spark-required} | `String.t` |  | The URI where the resource can be accessed, or an RFC 6570 URI template such as `"photos://{id}"` whose variables are passed to the action as arguments. Templates support `{var}`, `{+var}` and a trailing `{?var,...}`. See `AshAi.McpResource`. |
 | [`resource`](#mcp_resources-mcp_resource-resource){: #mcp_resources-mcp_resource-resource .spark-required} | `module` |  |  |
-| [`action`](#mcp_resources-mcp_resource-action){: #mcp_resources-mcp_resource-action .spark-required} | `atom` |  |  |
+| [`action`](#mcp_resourcesmcp_resource){: #mcp_resources-mcp_resource-action .spark-required} | `atom` |  |  |
 ### Options
 
 | Name | Type | Default | Docs |
 |------|------|---------|------|
-| [`title`](#mcp_resources-mcp_resource-title){: #mcp_resources-mcp_resource-title .spark-required} | `String.t` |  | A short, human-readable title for the resource. |
+| [`title`](#mcp_resourcesmcp_resource){: #mcp_resources-mcp_resource-title .spark-required} | `String.t` |  | A short, human-readable title for the resource. |
 | [`description`](#mcp_resources-mcp_resource-description){: #mcp_resources-mcp_resource-description } | `String.t` |  | A description of the resource. This is important for LLM to determine what the resource is and when to call it. Defaults to the Action's description if not provided. |
 | [`mime_type`](#mcp_resources-mcp_resource-mime_type){: #mcp_resources-mcp_resource-mime_type } | `String.t` |  | The MIME type of the resource, e.g. 'application/json', 'image/png', etc. Defaults to `text/plain` for an action returning `:string`, and `application/octet-stream` for one returning `:binary`. With `contents` there is no default, since each read's items can carry their own. |
 | [`contents`](#mcp_resources-mcp_resource-contents){: #mcp_resources-mcp_resource-contents } | `(any, any -> any) \| module` |  | Builds the `resources/read` contents from the action's result, for binary data with a MIME type that differs per read, or several items. A module implementing `AshAi.McpResource.Contents`, or a function taking the action's result and an `AshAi.McpResource.Contents.Context` and returning items built with `AshAi.McpResource.Contents.text/2` or `blob/2`. With it, the action may return any type. |
@@ -320,19 +320,19 @@ mcp_ui_resource :artist_dashboard, "ui://artists/dashboard.html", html_path: "pr
 
 | Name | Type | Default | Docs |
 |------|------|---------|------|
-| [`name`](#mcp_resources-mcp_ui_resource-name){: #mcp_resources-mcp_ui_resource-name .spark-required} | `atom` |  |  |
+| [`name`](#mcp_resourcesmcp_ui_resource){: #mcp_resources-mcp_ui_resource-name .spark-required} | `atom` |  |  |
 | [`uri`](#mcp_resources-mcp_ui_resource-uri){: #mcp_resources-mcp_ui_resource-uri .spark-required} | `String.t` |  | The `ui://` URI for this resource. |
 ### Options
 
 | Name | Type | Default | Docs |
 |------|------|---------|------|
 | [`html_path`](#mcp_resources-mcp_ui_resource-html_path){: #mcp_resources-mcp_ui_resource-html_path } | `String.t` |  | Path to the HTML file on disk. Read at request time. Mutually exclusive with `html`. |
-| [`html`](#mcp_resources-mcp_ui_resource-html){: #mcp_resources-mcp_ui_resource-html } | `mfa` |  | MFA invoked at request time to render HTML. Must return a string or `{:error, message}`. Only the configured arguments are passed. Mutually exclusive with `html_path`. |
-| [`title`](#mcp_resources-mcp_ui_resource-title){: #mcp_resources-mcp_ui_resource-title } | `String.t` |  | A short, human-readable title. Defaults to the resource name. |
+| [`html`](#mcp_resourcesmcp_ui_resource){: #mcp_resources-mcp_ui_resource-html } | `mfa` |  | MFA invoked at request time to render HTML. Must return a string or `{:error, message}`. Only the configured arguments are passed. Mutually exclusive with `html_path`. |
+| [`title`](#mcp_resourcesmcp_ui_resource){: #mcp_resources-mcp_ui_resource-title } | `String.t` |  | A short, human-readable title. Defaults to the resource name. |
 | [`description`](#mcp_resources-mcp_ui_resource-description){: #mcp_resources-mcp_ui_resource-description } | `String.t` |  | A description of the UI resource. |
 | [`csp`](#mcp_resources-mcp_ui_resource-csp){: #mcp_resources-mcp_ui_resource-csp } | `keyword` |  | Content Security Policy configuration. |
 | [`permissions`](#mcp_resources-mcp_ui_resource-permissions){: #mcp_resources-mcp_ui_resource-permissions } | `keyword` |  | Browser permissions to request for the sandboxed iframe. |
-| [`domain`](#mcp_resources-mcp_ui_resource-domain){: #mcp_resources-mcp_ui_resource-domain } | `atom \| String.t` | `:auto` | Domain for the view's sandbox origin. Defaults to `:auto`, which computes a Claude-compatible domain from the server URL at request time (see `AshAi.Mcp.Server.sandbox_domain/1`). Set to a string to override, or `nil` to omit. |
+| [`domain`](#mcp_resourcesmcp_ui_resource){: #mcp_resources-mcp_ui_resource-domain } | `atom \| String.t` | `:auto` | Domain for the view's sandbox origin. Defaults to `:auto`, which computes a Claude-compatible domain from the server URL at request time (see `AshAi.Mcp.Server.sandbox_domain/1`). Set to a string to override, or `nil` to omit. |
 | [`prefers_border`](#mcp_resources-mcp_ui_resource-prefers_border){: #mcp_resources-mcp_ui_resource-prefers_border } | `boolean` |  | Whether the app prefers a visible border and background from the host. |
 
 
